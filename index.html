@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <link href="https://vjs.zencdn.net/7.20.3/video-js.css" rel="stylesheet" />
+    <title>wasi TV - PHP & DVR Rewind</title>
+    <style>
+        ::-webkit-scrollbar { display: none; }
+        * { -webkit-touch-callout: none; user-select: none; outline:none; }
+        body { margin: 0; background: #000; font-family: Arial, sans-serif; color: #fff; text-align: center; }
+        
+        /* Player & Control Section */
+        .cont { position: sticky; top: 0; z-index: 1000; background: #000; width: 100%; border-bottom: 2px solid red; }
+        .video-js { width: 100%; height: 210px; }
+
+        /* Manual Control Panel */
+        .control-panel { background: #111; padding: 10px; display: flex; flex-direction: column; gap: 5px; }
+        .row { display: flex; gap: 5px; }
+        .input-group { text-align: left; flex: 1; }
+        .input-group label { font-size: 9px; color: red; font-weight: bold; display: block; }
+        input { background: #222; border: 1px solid #444; color: #fff; padding: 6px; border-radius: 4px; width: 100%; box-sizing: border-box; font-size: 11px; }
+        
+        .btn-row { display: flex; gap: 5px; margin-top: 5px; }
+        .btn { border: none; padding: 8px; flex: 1; border-radius: 4px; font-weight: bold; color: white; cursor: pointer; font-size: 11px; }
+        .btn-live { background: #28a745; }
+        .btn-rewind { background: red; }
+
+        /* Original Sagheer Ali Design */
+        #root button {
+            display: block; margin: 8px; padding: 2px; height: 75px; width: 75px;
+            border-radius: 50%; background: transparent; border: 2px solid #211f1f;
+            transition: 0.3s;
+        }
+        #root button:hover {
+            border-color: red;
+            box-shadow: 0 0 15px red;
+            animation: animate 0.5s linear infinite;
+        }
+        @keyframes animate { 0% { filter: hue-rotate(0deg); } 100% { filter: hue-rotate(360deg); } }
+        
+        .print { height: 60px; width: 60px; border-radius: 50%; object-fit: contain; background: #fff; border: 1.5px solid #999; }
+        .box.flex { display: flex; justify-content: center; flex-wrap: wrap; padding: 10px; }
+
+        /* Marquee */
+        .marquee { background: #000; border: 2px solid red; width: 95%; margin: 10px auto; border-radius: 6px; overflow: hidden; display: flex; align-items: center; }
+        .marquee span { background: red; color: #fff; padding: 5px 10px; font-weight: bold; }
+        marquee { color: #fff; font-weight: bold; flex: 1; }
+
+        #status { padding: 20px; color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="cont">
+    <video id="videoplayer" class="video-js vjs-16-9 vjs-big-play-centered" controls preload="auto" poster="https://bit.ly/wasitvp"></video>
+    
+    <div class="marquee">
+        <span>نوٹ:</span>
+        <marquee scrollamount="5">Hacked By Sagheer Ali - WASI TV PRO Powered by PHP Auto-Load & DVR System</marquee>
+    </div>
+
+    <div class="control-panel">
+        <div class="row">
+            <div class="input-group">
+                <label>STREAMING ID</label>
+                <input type="text" id="streamID" placeholder="e.g. 122M">
+            </div>
+            <div class="input-group" style="flex: 0.4;">
+                <label>PORT</label>
+                <input type="text" id="streamPort" value="8087">
+            </div>
+        </div>
+        <div class="row">
+            <div class="input-group">
+                <label>DATE & TIME (Rewind Only)</label>
+                <input type="datetime-local" id="rewindTime">
+            </div>
+        </div>
+        <div class="btn-row">
+            <button class="btn btn-live" onclick="processAction(true)">▶️ PLAY LIVE</button>
+            <button class="btn btn-rewind" onclick="processAction(false)">⏪ START REWIND</button>
+        </div>
+    </div>
+</div>
+
+<div id="status">LOADING CHANNELS FROM PHP...</div>
+<div id="root" class="box flex">
+    </div>
+
+<script src="https://vjs.zencdn.net/7.20.3/video.min.js"></script>
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
+<script>
+    const player = videojs('videoplayer');
+    let lastToken = "";
+    const m3uUrl = "https://wasitv-pro.site/jazzm3u.php";
+    const proxy = "https://corsproxy.io/?" + encodeURIComponent(m3uUrl);
+
+    // 1. PHP Load Function
+    function loadFromPHP() {
+        fetch(proxy).then(r => r.text()).then(data => {
+            const lines = data.split('\n');
+            $('#root').empty();
+            $('#status').hide();
+
+            for (let i = 0; i < lines.length; i++) {
+                if (lines[i].includes('#EXTINF')) {
+                    let name = lines[i].split(',')[1] || "TV";
+                    let logoMatch = lines[i].match(/tvg-logo="([^"]+)"/);
+                    let logo = logoMatch ? logoMatch[1] : "https://bit.ly/wasitvp";
+                    let url = lines[i + 1] ? lines[i + 1].trim() : "";
+
+                    if (url.startsWith('http')) {
+                        // Port aur ID nikalna
+                        let portMatch = url.match(/:(\d+)\//);
+                        let port = portMatch ? portMatch[1] : "8087";
+                        let parts = url.split('/');
+                        let id = parts[parts.indexOf('jazzauth') + 1] || "";
+
+                        $('#root').append(`
+                            <button onclick="playChannel('${url}', '${id}', '${port}', this)">
+                                <img class="print" src="${logo}">
+                            </button>
+                        `);
+                    }
+                }
+            }
+        }).catch(e => { $('#status').text("PHP Load Failed! Try Refresh."); });
+    }
+
+    // 2. Button Click Function
+    function playChannel(url, id, port, el) {
+        $('#streamID').val(id);
+        $('#streamPort').val(port);
+        lastToken = url.includes('?') ? url.split('?')[1] : "";
+        
+        player.src({ src: url, type: 'application/x-mpegURL' });
+        player.play();
+        window.scrollTo({top: 0, behavior: 'smooth'});
+    }
+
+    // 3. Live & Rewind Action
+    function processAction(isLive) {
+        let id = $('#streamID').val();
+        let port = $('#streamPort').val();
+        if (!id) return alert("ID Enter Karein!");
+
+        let finalUrl = "";
+        if (isLive) {
+            finalUrl = `https://cdn07isb.tamashaweb.com:${port}/jazzauth/${id}/playlist.m3u8`;
+        } else {
+            let timeVal = $('#rewindTime').val();
+            if(!timeVal) return alert("Time select karein!");
+            let unix = Math.floor(new Date(timeVal).getTime() / 1000);
+            finalUrl = `https://cdn07isb.tamashaweb.com:${port}/jazzauth/${id}/chunks_dvr_range-${unix}-4800.m3u8`;
+        }
+
+        if(lastToken) finalUrl += "?" + lastToken;
+        player.src({ src: finalUrl, type: 'application/x-mpegURL' });
+        player.play();
+    }
+
+    loadFromPHP();
+</script>
+</body>
+</html>
